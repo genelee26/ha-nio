@@ -3,9 +3,9 @@
     "step": {
       "user": {
         "title": "Connect your NIO vehicle",
-        "description": "Sniff one vehicle-status request from the NIO app (MITM proxy: icar.nio.com/api/2/rvs/vehicle/.../status) and paste the whole request URL below, plus its Authorization Bearer token. The URL is replayed exactly as captured — don't edit it; the server's signature covers the entire query.",
+        "description": "Sniff one vehicle-status request from the NIO app (MITM proxy) and paste the WHOLE request URL below — including the https://host part — plus its Authorization Bearer token. The host tells the integration your region (China icar.nio.com /api/2/rvs/vehicle/.../status, Europe tsp.eu.nio.com /api/1/vehicle/.../status, …), so paste the full URL, not just the path. The URL is replayed exactly as captured — don't edit it; the server's signature covers the entire query.",
         "data": {
-          "capture": "Captured status request URL (the whole .../status?... line)",
+          "capture": "Captured status request URL (the whole https://.../status?... line, incl. host)",
           "token": "Bearer token (Authorization header)",
           "model": "Vehicle model"
         }

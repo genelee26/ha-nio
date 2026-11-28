@@ -6,7 +6,10 @@ one of those drifts as the NIO app updates (6.6.0 added ``field=key`` and
 reordered fields; ``app_ver`` differs per user). So the only robust approach is
 to capture one real status request and **replay its query byte-for-byte** — no
 reconstruction from individual fields. This module parses a pasted capture into
-``(vehicle_id, query)`` and rebuilds the legacy v1 query for migration.
+``(vehicle_id, query, base)`` and rebuilds the legacy v1 query for migration.
+``base`` (the request's ``scheme://host/path``) is what lets one code path serve
+every region: the client targets whatever host the user actually captured
+(CN ``icar.nio.com``, EU ``tsp.eu.nio.com``, …) instead of a hardcoded one.
 
 Kept import-light (only ``const``) so the config flow, the ``__init__``
 migration and the HA-free tests can all share it.
@@ -21,20 +24,26 @@ try:  # package context (inside Home Assistant)
 except ImportError:  # pragma: no cover - HA-free test imports it top-level
     import const  # type: ignore[no-redefine]
 
-# vehicle_id sits in the path: /api/2/rvs/vehicle/<id>/status
+# vehicle_id sits in the path, across regions:
+#   CN  /api/2/rvs/vehicle/<id>/status
+#   EU  /api/1/vehicle/<id>/status
 _VEHICLE_ID_RE = re.compile(r"/vehicle/([^/?#]+)/status")
+# The request's base: scheme://host/.../status (no query). Captures the host so
+# the client hits the user's own region, not a hardcoded one.
+_BASE_RE = re.compile(r"https?://[^\s?#]*/vehicle/[^/?#]+/status")
 _APP_VER_RE = re.compile(r"(?:^|&)app_ver=([^&]+)")
 _FIELD_RE = re.compile(r"(?:^|&)field=([^&]+)")
 
 
-def parse_capture(raw: str) -> tuple[str, str]:
-    """Split a pasted status request into ``(vehicle_id, query)``.
+def parse_capture(raw: str) -> tuple[str, str, str | None]:
+    """Split a pasted status request into ``(vehicle_id, query, base)``.
 
-    Accepts a full URL or just the ``/api/2/...status?...`` path+query. The
-    host is irrelevant (the client always targets ``icar.nio.com`` with the
-    ``tsp.nio.com`` Host header); only the path's vehicle_id and the query
-    string after ``?`` are used. The query is returned verbatim — do not
-    re-encode it, or the sign breaks.
+    Accepts a full URL or just the ``/api/.../status?...`` path+query. ``base``
+    is the request's ``scheme://host/path`` (no query) when a full URL was
+    pasted, else ``None`` — the caller then falls back to the CN default host.
+    Pasting the whole URL is what makes a non-CN (EU/US) backend work, so the
+    config flow asks for it. The query is returned verbatim — do not re-encode
+    it, or the sign breaks.
 
     Raises ``ValueError`` if it doesn't look like a status request (no
     vehicle_id, no query, or missing the sign/timestamp the request needs).
@@ -47,6 +56,11 @@ def parse_capture(raw: str) -> tuple[str, str]:
     if not vid_match:
         raise ValueError("no /vehicle/<id>/status segment found")
     vehicle_id = vid_match.group(1)
+
+    # Host+path if the capture is a full URL (tolerates a leading "GET " and a
+    # trailing " HTTP/2" from a pasted request line). None for a path-only paste.
+    base_match = _BASE_RE.search(text)
+    base = base_match.group(0) if base_match else None
 
     if "?" not in text:
         raise ValueError("no query string (nothing after '?')")
@@ -62,7 +76,7 @@ def parse_capture(raw: str) -> tuple[str, str]:
     if "sign=" not in query or "timestamp=" not in query:
         raise ValueError("query missing sign/timestamp — not a signed status request")
 
-    return vehicle_id, query
+    return vehicle_id, query, base
 
 
 def app_ver_from_query(query: str) -> str | None:

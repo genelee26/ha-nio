@@ -8,7 +8,8 @@
 [![Buy Me A Coffee](https://img.shields.io/badge/请我喝杯咖啡-Buy_Me_A_Coffee-FFDD00?logo=buymeacoffee&logoColor=black)](https://www.buymeacoffee.com/genelee26)
 
 把 **蔚来（NIO）** 电动车（EC6/ES6/ET5…）接入 Home Assistant 的自定义集成，基于
-蔚来 iOS App 同款的私有 API（`icar.nio.com`）。蔚来没有官方 HA 集成——这个集成给你
+蔚来 iOS App 同款的私有 API（中国 `icar.nio.com`、欧洲 `tsp.eu.nio.com`——集成会从你的
+抓包里自动识别主机，见下文[区域](#区域)）。蔚来没有官方 HA 集成——这个集成给你
 电量、续航、门窗、驾驶状态，以及一个实时地图位置（GCJ-02 → WGS-84 已矫正，国内不偏移）。
 
 ![card](images/nio_card.png)
@@ -75,10 +76,12 @@
 1. 在手机和网络之间架一个 MITM 代理（mitmproxy / Reqable / Charles / Surge / Quantumult X…），
    信任它的 CA 证书。
 2. 打开蔚来 App，下拉刷新车辆页。
-3. 找到这条请求：
-   `https://icar.nio.com/api/2/rvs/vehicle/<vehicle_id>/status?...`
+3. 找到车辆状态请求。主机名和路径版本因区域而异（见下文 [区域](#区域)）：
+   - 中国：`https://icar.nio.com/api/2/rvs/vehicle/<vehicle_id>/status?...`
+   - 欧洲：`https://tsp.eu.nio.com/api/1/vehicle/<vehicle_id>/status?...`
 4. 取两样东西：
-   - **整条请求 URL**（从 `https://…/status?` 一直到末尾的 `…&sign=…`，复制全部）
+   - **整条请求 URL**（从 `https://` 开始——**包含主机名**——一直到末尾的 `…&sign=…`，
+     复制全部）。主机名正是集成判断你所在区域的依据，所以别裁成只剩路径。
    - token —— `Authorization: Bearer …` 请求**头**
 5. 在 HA：*设置 → 设备与服务 → 添加集成 → NIO*，把整条 URL 粘进「抓到的状态请求 URL」框、
    token 粘进 token 框即可。
@@ -100,6 +103,24 @@ token 早晚会过期，到时 HA 会弹出「重新认证」通知——重新�
 > [!NOTE]
 > 从 ≤0.2.x 升级上来的现有用户**无需重新抓包**：升级时会自动把旧的逐字段数据迁移成
 > 等价的整条查询串（v1→v2 迁移），原本能用的签名继续有效。
+
+## 区域
+
+蔚来各区域是独立后端，状态接口也不一样——但机制完全相同，所以一个集成通吃：
+
+| 区域 | 主机 | 状态路径 |
+| --- | --- | --- |
+| 中国 | `icar.nio.com` | `/api/2/rvs/vehicle/<id>/status` |
+| 欧洲 | `tsp.eu.nio.com` | `/api/1/vehicle/<id>/status` |
+
+集成会**从你粘贴的 URL 里自动识别主机和路径**——不再假定是中国。所以不管你的车在哪个
+区域，抓**你自己** App 的状态请求、把整条 URL（含主机名）粘进去即可，会自动用对后端，
+无需手动选区域。
+
+> [!NOTE]
+> 实体字段名按中国 API 映射，并在中国的真车上实测过。其他区域返回的整体结构一致，但若
+> 在非中国后端上某个传感器读数不对或一直「未知」，欢迎提 issue 并附上（已脱敏的）诊断
+> 下载——门/窗/充电的语义可能需要按区域做小幅适配。
 
 ## 注意事项
 

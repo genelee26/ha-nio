@@ -3,9 +3,9 @@
     "step": {
       "user": {
         "title": "连接你的蔚来汽车",
-        "description": "用抓包工具（MITM proxy）嗅探 NIO App 的一次车辆状态请求（icar.nio.com/api/2/rvs/vehicle/.../status），把整条请求 URL 原样粘贴到下面，再填上它的 Authorization Bearer token。URL 会被原样重放，请勿改动——服务端签名覆盖了整条查询串。",
+        "description": "用抓包工具（MITM proxy）嗅探 NIO App 的一次车辆状态请求，把【整条请求 URL，包含 https://主机名】原样粘贴到下面，再填上它的 Authorization Bearer token。主机名决定了集成使用哪个区域的后端（中国 icar.nio.com /api/2/rvs/vehicle/.../status，欧洲 tsp.eu.nio.com /api/1/vehicle/.../status……），所以请粘贴完整 URL，不要只粘路径。URL 会被原样重放，请勿改动——服务端签名覆盖了整条查询串。",
         "data": {
-          "capture": "抓到的状态请求 URL（整条 .../status?... ）",
+          "capture": "抓到的状态请求 URL（整条 https://.../status?... ，含主机名）",
           "token": "Bearer token（Authorization 头）",
           "model": "车型"
         }

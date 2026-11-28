@@ -22,6 +22,7 @@ from .const import (
     API_HOST_HEADER,
     API_STATUS_PATH,
     DEFAULT_APP_VER,
+    HOST_HEADER_OVERRIDES,
     ORDERS_API_URL,
     ORDERS_PAGE_SIZE,
     ORDERS_RECENT_LIMIT,
@@ -53,7 +54,7 @@ class NioSignError(NioApiError):
 
 
 class NioApiClient:
-    """Minimal read-only client for icar.nio.com vehicle status."""
+    """Minimal read-only client for the NIO vehicle-status API (any region)."""
 
     def __init__(
         self,
@@ -62,21 +63,28 @@ class NioApiClient:
         token: str,
         vehicle_id: str,
         query: str,
+        base: str | None = None,
     ) -> None:
         self._session = session
         self._vehicle_id = vehicle_id
         self._query = query
         self.last_response: Any = None  # last raw payload, for debug diagnostics
+        # Base URL (scheme://host/path) comes from the user's own capture so the
+        # request hits their region's backend; fall back to the CN default for
+        # legacy entries / path-only captures that didn't carry a host.
+        if not base:
+            base = f"https://{API_HOST}{API_STATUS_PATH.format(vehicle_id=vehicle_id)}"
         # Replay verbatim — encoded=True stops yarl from re-encoding the query
         # (which would change the bytes the sign was computed over).
-        self._url = URL(
-            f"https://{API_HOST}{API_STATUS_PATH.format(vehicle_id=vehicle_id)}?{query}",
-            encoded=True,
-        )
+        self._url = URL(f"{base}?{query}", encoded=True)
+        # Host header: CN fronts the API (icar.nio.com → tsp.nio.com Host); other
+        # regions aren't fronted, so the request host is its own Host header.
+        host = self._url.host or API_HOST
+        host_header = HOST_HEADER_OVERRIDES.get(host, host)
         # Match the User-Agent's app_ver to the captured request's.
         app_ver = app_ver_from_query(query) or DEFAULT_APP_VER
         self._headers = {
-            "Host": API_HOST_HEADER,
+            "Host": host_header,
             "Accept": "application/json,text/json,text/plain",
             "User-Agent": USER_AGENT.format(app_ver=app_ver),
             "Authorization": f"Bearer {token}",
