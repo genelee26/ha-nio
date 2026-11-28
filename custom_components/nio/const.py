@@ -15,6 +15,11 @@ CONF_VEHICLE_ID = "vehicle_id"
 # Replayed byte-for-byte because the server's sign covers the entire param set
 # (field list + order, app_ver, device_id, timestamp, …) — see capture.py.
 CONF_QUERY = "query"
+# The captured request's base URL (scheme://host/path, no query) — learned from
+# the pasted capture so CN/EU/US all work from whatever the user sniffed, rather
+# than hardcoding one region's host. Absent on legacy entries / path-only
+# pastes, which then fall back to the CN defaults below. See capture.py / api.py.
+CONF_BASE = "base"
 CONF_MODEL = "model"
 
 # --- Legacy v1 data keys (per-field). Read only by the migration in __init__. ---
@@ -42,9 +47,19 @@ DEFAULT_DAY_START = 7
 DEFAULT_DAY_END = 19
 
 # --- NIO private API (as captured from the iOS app) ---
+# These are the mainland-China (icar.nio.com) defaults, used only as a FALLBACK
+# when the config entry has no captured base URL (legacy entries, or a path-only
+# paste). Normally host + path come from the user's own capture (see capture.py
+# / api.py), so EU (tsp.eu.nio.com, /api/1/vehicle/<id>/status) and US backends
+# work without any region setting.
 API_HOST = "icar.nio.com"
 API_STATUS_PATH = "/api/2/rvs/vehicle/{vehicle_id}/status"
+# China fronts the status API: the request goes to icar.nio.com but carries a
+# tsp.nio.com Host header. Other regions aren't fronted, so the request host is
+# used as its own Host header (see HOST_HEADER_OVERRIDES / api.py). Any host in
+# this map gets the mapped Host header; any host not in it is used verbatim.
 API_HOST_HEADER = "tsp.nio.com"
+HOST_HEADER_OVERRIDES = {API_HOST: API_HOST_HEADER}
 API_APP_ID = "10002"
 USER_AGENT = (
     "NextevCar/{app_ver} (com.do1.WeiLaiApp; build:2586; iOS 26.2.1) "

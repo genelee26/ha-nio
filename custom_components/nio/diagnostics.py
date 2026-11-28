@@ -14,13 +14,14 @@ shared bundle. ``capture_fields`` spells the same thing out explicitly.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 
 from .capture import missing_critical_fields, query_fields
-from .const import CONF_QUERY, CONF_TOKEN, CONF_VEHICLE_ID, OPT_DEBUG
+from .const import CONF_BASE, CONF_QUERY, CONF_TOKEN, CONF_VEHICLE_ID, OPT_DEBUG
 from .coordinator import NioConfigEntry, NioRuntimeData
 
 REDACTED = "**REDACTED**"
@@ -55,6 +56,11 @@ def _redact_query(query: str) -> str:
     return "&".join(out)
 
 
+def _redact_base(base: str) -> str:
+    """Keep the base URL's host + path (the region clue) but hide the vehicle id."""
+    return re.sub(r"(/vehicle/)[^/?#]+(/status)", rf"\1{REDACTED}\2", base)
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: NioConfigEntry
 ) -> dict[str, Any]:
@@ -63,6 +69,8 @@ async def async_get_config_entry_diagnostics(
     raw_query = entry.data.get(CONF_QUERY) or ""
     if isinstance(entry_data.get(CONF_QUERY), str):
         entry_data[CONF_QUERY] = _redact_query(entry_data[CONF_QUERY])
+    if isinstance(entry_data.get(CONF_BASE), str):
+        entry_data[CONF_BASE] = _redact_base(entry_data[CONF_BASE])
 
     diag: dict[str, Any] = {
         "entry": {

@@ -8,10 +8,11 @@
 [![Buy Me A Coffee](https://img.shields.io/badge/Buy_Me_A_Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://www.buymeacoffee.com/genelee26)
 
 Home Assistant custom integration for **NIO** electric vehicles (EC6/ES6/ET5…),
-built on the same private API the NIO iOS app uses (`icar.nio.com`). There is
-no official NIO integration — this one gives you battery, range, doors/windows,
-driving state and a live map position (GCJ-02 → WGS-84 corrected, no offset in
-mainland China).
+built on the same private API the NIO iOS app uses (`icar.nio.com` in China,
+`tsp.eu.nio.com` in Europe — the integration learns the host from your capture,
+see [Regions](#regions)). There is no official NIO integration —
+this one gives you battery, range, doors/windows, driving state and a live map
+position (GCJ-02 → WGS-84 corrected, no offset in mainland China).
 
 ![card](images/nio_card.png)
 
@@ -84,11 +85,14 @@ to sniff it once:
 1. Put an MITM proxy (mitmproxy / Reqable / Charles / Surge / Quantumult X…)
    between your phone and the internet, trust its CA certificate.
 2. Open the NIO app, pull-to-refresh the vehicle page.
-3. Find the request to
-   `https://icar.nio.com/api/2/rvs/vehicle/<vehicle_id>/status?...`
+3. Find the vehicle-status request. The host and path version depend on your
+   region (see [Regions](#regions) below):
+   - China: `https://icar.nio.com/api/2/rvs/vehicle/<vehicle_id>/status?...`
+   - Europe: `https://tsp.eu.nio.com/api/1/vehicle/<vehicle_id>/status?...`
 4. Grab two things:
-   - the **whole request URL** (from `https://…/status?` through the trailing
-     `…&sign=…` — copy all of it)
+   - the **whole request URL** (from `https://` — **including the host** —
+     through the trailing `…&sign=…`; copy all of it). The host is what tells
+     the integration your region, so don't trim it to just the path.
    - the token — the `Authorization: Bearer …` request **header**
 5. In HA: *Settings → Devices & services → Add integration → NIO*, paste the
    whole URL into the "Captured status request URL" box and the token into the
@@ -119,6 +123,28 @@ captured URL to refresh it.
 > Existing users upgrading from ≤0.2.x **don't need to re-sniff**: the upgrade
 > auto-migrates the old per-field data into the equivalent verbatim query
 > (v1→v2 migration), and the sign that already worked keeps working.
+
+## Regions
+
+NIO runs separate regional backends, and the status endpoint differs between
+them — but the mechanism is identical, so one integration serves all of them:
+
+| Region | Host | Status path |
+| --- | --- | --- |
+| China | `icar.nio.com` | `/api/2/rvs/vehicle/<id>/status` |
+| Europe | `tsp.eu.nio.com` | `/api/1/vehicle/<id>/status` |
+
+The integration **learns the host and path from the URL you paste** — it no
+longer assumes China. So wherever your car lives, capture *your* app's status
+request and paste the whole URL (host included); the correct backend is used
+automatically, with no region setting to pick.
+
+> [!NOTE]
+> Entities are mapped from the China API's field names, field-tested on a real
+> car there. Other regions return the same overall structure, but if a specific
+> sensor reads wrong or stays "unknown" on a non-China backend, please open an
+> issue with a (redacted) diagnostics download — door/window/charge semantics
+> may need a small per-region tweak.
 
 ## Notes
 

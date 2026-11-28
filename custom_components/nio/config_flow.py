@@ -33,6 +33,7 @@ from homeassistant.helpers.selector import (
 from .api import NioApiClient, NioApiError, NioAuthError, NioSignError
 from .capture import parse_capture
 from .const import (
+    CONF_BASE,
     CONF_MODEL,
     CONF_QUERY,
     CONF_TOKEN,
@@ -85,7 +86,12 @@ def _clean(value: str) -> str:
 
 
 async def _async_validate(
-    hass: HomeAssistant, *, token: str, vehicle_id: str, query: str
+    hass: HomeAssistant,
+    *,
+    token: str,
+    vehicle_id: str,
+    query: str,
+    base: str | None = None,
 ) -> str | None:
     """Hit the API once with the given credentials; return an error key or None."""
     client = NioApiClient(
@@ -93,6 +99,7 @@ async def _async_validate(
         token=token,
         vehicle_id=vehicle_id,
         query=query,
+        base=base,
     )
     try:
         await client.async_get_status()
@@ -128,25 +135,29 @@ class NioConfigFlow(ConfigFlow, domain=DOMAIN):
             token = _clean(user_input[CONF_TOKEN])
             model = user_input.get(CONF_MODEL, DEFAULT_MODEL)
             try:
-                vehicle_id, query = parse_capture(user_input[CONF_CAPTURE])
+                vehicle_id, query, base = parse_capture(user_input[CONF_CAPTURE])
             except ValueError:
                 errors["base"] = "invalid_url"
             else:
                 await self.async_set_unique_id(vehicle_id)
                 self._abort_if_unique_id_configured()
                 error = await _async_validate(
-                    self.hass, token=token, vehicle_id=vehicle_id, query=query
+                    self.hass,
+                    token=token,
+                    vehicle_id=vehicle_id,
+                    query=query,
+                    base=base,
                 )
                 if error is None:
-                    return self.async_create_entry(
-                        title=f"NIO {model}",
-                        data={
-                            CONF_TOKEN: token,
-                            CONF_VEHICLE_ID: vehicle_id,
-                            CONF_QUERY: query,
-                            CONF_MODEL: model,
-                        },
-                    )
+                    data = {
+                        CONF_TOKEN: token,
+                        CONF_VEHICLE_ID: vehicle_id,
+                        CONF_QUERY: query,
+                        CONF_MODEL: model,
+                    }
+                    if base:
+                        data[CONF_BASE] = base
+                    return self.async_create_entry(title=f"NIO {model}", data=data)
                 errors["base"] = error
 
         return self.async_show_form(
@@ -172,6 +183,7 @@ class NioConfigFlow(ConfigFlow, domain=DOMAIN):
                     token=data[CONF_TOKEN],
                     vehicle_id=data[CONF_VEHICLE_ID],
                     query=data[CONF_QUERY],
+                    base=data.get(CONF_BASE),
                 )
                 if error is None:
                     return self.async_update_reload_and_abort(entry, data=data)
@@ -192,11 +204,17 @@ class NioConfigFlow(ConfigFlow, domain=DOMAIN):
         capture = (user_input.get(CONF_CAPTURE) or "").strip()
         if capture:
             try:
-                vehicle_id, query = parse_capture(capture)
+                vehicle_id, query, base = parse_capture(capture)
             except ValueError:
                 return data, "invalid_url"
             data[CONF_VEHICLE_ID] = vehicle_id
             data[CONF_QUERY] = query
+            # Keep host+path in sync with the re-pasted capture (region may
+            # differ); drop a stale base if the new paste carried none.
+            if base:
+                data[CONF_BASE] = base
+            else:
+                data.pop(CONF_BASE, None)
         return data, None
 
     @staticmethod
@@ -301,6 +319,7 @@ class NioOptionsFlow(OptionsFlow):
                     token=data[CONF_TOKEN],
                     vehicle_id=data[CONF_VEHICLE_ID],
                     query=data[CONF_QUERY],
+                    base=data.get(CONF_BASE),
                 )
                 if error is None:
                     # Persist the new credentials; the entry's update listener

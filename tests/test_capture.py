@@ -23,26 +23,57 @@ FULL_URL = (
 
 
 def test_parse_full_url():
-    vid, query = capture.parse_capture(FULL_URL)
+    vid, query, base = capture.parse_capture(FULL_URL)
     assert vid == "600c25b2a1f848361823830770001010", vid
     # query is everything after '?', byte-for-byte (no re-encoding, no host).
     assert query == FULL_URL.split("?", 1)[1], query
     assert query.startswith("field=power_swap_order")
     assert query.endswith("sign=016af3608d5594a155253c8773c585f7")
-    print(f"  full url -> vid={vid[:8]}… query[{len(query)}B] ✓")
+    # base is scheme://host/path (no query) — carries the region's host.
+    assert base == FULL_URL.split("?", 1)[0], base
+    assert base == (
+        "https://icar.nio.com/api/2/rvs/vehicle/"
+        "600c25b2a1f848361823830770001010/status"
+    )
+    print(f"  full url -> vid={vid[:8]}… query[{len(query)}B] base={base[:24]}… ✓")
+
+
+def test_parse_eu_url_and_base():
+    # EU backend: different host + path version (/api/1/vehicle/<id>/status),
+    # same {vehicle_id}/status shape. base must carry the EU host verbatim.
+    eu = (
+        "https://tsp.eu.nio.com/api/1/vehicle/ABCDEF0123/status"
+        "?field=soc&field=door&app_ver=3.4.0&timestamp=1781593788&sign=deadbeef"
+    )
+    vid, query, base = capture.parse_capture(eu)
+    assert vid == "ABCDEF0123", vid
+    assert base == "https://tsp.eu.nio.com/api/1/vehicle/ABCDEF0123/status", base
+    assert query == eu.split("?", 1)[1], query
+    print("  EU full url -> host + path-version preserved in base ✓")
+
+
+def test_parse_path_only_has_no_base():
+    # A path-only paste can't carry a host -> base is None (client falls back
+    # to the CN default host).
+    vid, query, base = capture.parse_capture(
+        "/api/2/rvs/vehicle/V/status?field=soc&timestamp=1&sign=x"
+    )
+    assert vid == "V", vid
+    assert base is None, base
+    print("  path-only paste -> base is None (CN fallback) ✓")
 
 
 def test_parse_path_only_and_quotes():
     # Just the path+query (no scheme/host), wrapped in quotes + whitespace.
     raw = "  '/api/2/rvs/vehicle/ABC123/status?field=soc&timestamp=1&sign=x'  "
-    vid, query = capture.parse_capture(raw)
+    vid, query, base = capture.parse_capture(raw)
     assert vid == "ABC123", vid
     assert query == "field=soc&timestamp=1&sign=x", query
     print("  path-only + quotes/whitespace ✓")
 
 
 def test_parse_drops_fragment():
-    vid, query = capture.parse_capture(
+    vid, query, base = capture.parse_capture(
         "/api/2/rvs/vehicle/V/status?timestamp=1&sign=x#frag"
     )
     assert query == "timestamp=1&sign=x", query
@@ -51,11 +82,13 @@ def test_parse_drops_fragment():
 
 def test_parse_request_line_and_multiline():
     # Whole proxy "request line": method + URL + protocol on one line.
-    vid, query = capture.parse_capture(
+    vid, query, base = capture.parse_capture(
         "GET https://icar.nio.com/api/2/rvs/vehicle/V1/status?timestamp=1&sign=x HTTP/2"
     )
     assert vid == "V1", vid
     assert query == "timestamp=1&sign=x", query  # " HTTP/2" trimmed off
+    # "GET " prefix and " HTTP/2" suffix must not leak into base.
+    assert base == "https://icar.nio.com/api/2/rvs/vehicle/V1/status", base
 
     # URL followed by header lines (pasted blob) — keep only the query.
     blob = (
@@ -63,7 +96,7 @@ def test_parse_request_line_and_multiline():
         "Host: tsp.nio.com\n"
         "Authorization: Bearer abc\n"
     )
-    vid, query = capture.parse_capture(blob)
+    vid, query, base = capture.parse_capture(blob)
     assert vid == "V2", vid
     assert query == "field=soc&timestamp=2&sign=y", query  # newline + headers trimmed
     print("  request-line + multiline blob trimmed to query ✓")
@@ -120,7 +153,7 @@ def test_reconstruct_query_v1_matches_old_client():
     assert query == "&".join(expected_parts), query
 
     # Round-trips through parse_capture (it's a valid signed status query).
-    vid, q2 = capture.parse_capture(f"/api/2/rvs/vehicle/V/status?{query}")
+    vid, q2, _ = capture.parse_capture(f"/api/2/rvs/vehicle/V/status?{query}")
     assert q2 == query
     assert capture.app_ver_from_query(query) == "6.3.0"
     print(f"  v1 reconstruction byte-exact ({len(query)}B) ✓")
@@ -168,6 +201,8 @@ def test_missing_critical_fields():
 if __name__ == "__main__":
     for fn in (
         test_parse_full_url,
+        test_parse_eu_url_and_base,
+        test_parse_path_only_has_no_base,
         test_parse_path_only_and_quotes,
         test_parse_drops_fragment,
         test_parse_request_line_and_multiline,

@@ -12,6 +12,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .api import NioApiClient, NioOrdersClient
 from .capture import missing_critical_fields, reconstruct_query_v1
 from .const import (
+    CONF_BASE,
     CONF_MODEL,
     CONF_QUERY,
     CONF_TOKEN,
@@ -68,6 +69,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NioConfigEntry) -> bool:
         token=entry.data[CONF_TOKEN],
         vehicle_id=entry.data[CONF_VEHICLE_ID],
         query=entry.data[CONF_QUERY],
+        base=entry.data.get(CONF_BASE),
     )
     coordinator = NioDataUpdateCoordinator(hass, entry, client)
     await coordinator.async_config_entry_first_refresh()
